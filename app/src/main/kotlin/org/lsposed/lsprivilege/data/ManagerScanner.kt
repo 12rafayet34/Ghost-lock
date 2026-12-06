@@ -10,6 +10,8 @@ object ManagerScanner {
 
     /** Built-in KernelSU-family and APatch managers, priority order. */
     val BUILTIN = listOf(
+        "com.acme.tileblitz.pr",
+        "com.acme.tileblitz",
         "me.weishu.kernelsu.pr",
         "me.weishu.kernelsu",
         "com.sukisu.ultra.pr",
@@ -22,7 +24,7 @@ object ManagerScanner {
         "me.bmax.apatch",
     )
 
-    private val DAEMON_LIBS = listOf("libksud.so", "libapd.so")
+    private val DAEMON_LIBS = listOf("libksud.so", "libtile.so", "libapd.so")
 
     // SukiSU Nova (the renamed SukiSU Ultra) stopped shipping a fixed-name
     // ksud: its daemon lives in a randomized `lib*.so`. Identify Nova's
@@ -70,7 +72,7 @@ object ManagerScanner {
         }
     }.getOrDefault(false)
 
-    /** First manager daemon binary (`libksud.so` / `libapd.so`, or Nova's
+    /** First manager daemon binary (`libksud.so` / `libtile.so` / `libapd.so`, or Nova's
      * randomized ksud) in [resolvePackages] order. */
     fun resolveDaemonBinary(pm: PackageManager, chosen: String?): File? =
         resolvePackages(chosen).firstNotNullOfOrNull { pkg ->
