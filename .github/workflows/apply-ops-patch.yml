@@ -1,0 +1,95 @@
+name: Apply ops.cpp patch
+
+# One-shot helper: applies the TileBlitz/private-manager patch to ops.cpp and
+# then removes itself. Pushes made with GITHUB_TOKEN do not trigger other
+# workflows, so the Build run is dispatched explicitly afterwards.
+
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-ops-patch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Patch ops.cpp
+        run: |
+          python3 - <<'PY'
+          import sys
+
+          p = "src/core/attack/ops.cpp"
+          s = open(p, encoding="utf-8").read()
+          orig = s
+
+          # 1. keep the late-load exit status so it can be used as a readiness signal
+          old1 = r'''            "  \"$KSUD\" late-load $KMI_ARG >>\"$LOG\" 2>&1\n"
+                      "  echo \"[*] late-load exit=$?\" >>\"$LOG\"\n"
+          '''
+          new1 = r'''            "  \"$KSUD\" late-load $KMI_ARG >>\"$LOG\" 2>&1\n"
+                      "  LL_RC=$?\n"
+                      "  echo \"[*] late-load exit=$LL_RC\" >>\"$LOG\"\n"
+          '''
+          if old1 not in s:
+              sys.exit("anchor 1 not found")
+          s = s.replace(old1, new1, 1)
+
+          # 2. a hidden module (SUSFS hide_modules) never shows in /proc/modules,
+          #    so a successful late-load has to count as ready
+          old2 = r'''            "if [ \"$KSU_READY\" -ne 1 ]; then\n"
+                      "  echo \"[!] $MGR_NAME module not loaded\" >>\"$LOG\"\n"
+                      "  exit 1\n"
+                      "fi\n"
+          '''
+          new2 = r'''            "if [ \"$KSU_READY\" -ne 1 ] && [ \"${LL_RC:-1}\" -eq 0 ]; then\n"
+                      "  echo \"[*] $MOD_NAME hidden from /proc/modules; late-load succeeded\" >>\"$LOG\"\n"
+                      "  KSU_READY=1\n"
+                      "fi\n"
+                      "if [ \"$KSU_READY\" -ne 1 ]; then\n"
+                      "  echo \"[!] $MGR_NAME module not loaded\" >>\"$LOG\"\n"
+                      "  exit 1\n"
+                      "fi\n"
+          '''
+          if old2 not in s:
+              sys.exit("anchor 2 not found")
+          s = s.replace(old2, new2, 1)
+
+          # 3. private su managers keep the daemon at /data/adb/.dusk
+          old3 = r'''            "for p in /data/local/tmp/ksud /data/adb/ksu/bin/ksud /data/adb/apd; do\n"
+          '''
+          new3 = r'''            "for p in /data/local/tmp/ksud /data/adb/.dusk /data/adb/ksud /data/adb/ksu/bin/ksud /data/adb/apd; do\n"
+          '''
+          if old3 not in s:
+              sys.exit("anchor 3 not found")
+          s = s.replace(old3, new3, 1)
+
+          if s == orig:
+              sys.exit("no change applied")
+
+          open(p, "w", encoding="utf-8").write(s)
+          print("patched", p)
+          PY
+
+      - name: Commit, drop this workflow, dispatch build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "patch-bot"
+          git config user.email "patch-bot@users.noreply.github.com"
+          git rm -q .github/workflows/apply-ops-patch.yml
+          git add src/core/attack/ops.cpp
+          git commit -m "Ghost-lock: accept a successful late-load as root-ready (SUSFS hides the module) + find private .dusk/ksud paths"
+          git push
+          gh workflow run build.yml --ref main || true
+          echo "patch commit: $(git rev-parse --short HEAD)"
