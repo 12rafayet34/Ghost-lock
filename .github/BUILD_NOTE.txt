@@ -1,0 +1,2 @@
+# Build note: profile 6.1.162-android14-11-g9dd05ae3a1de-ab16261587 (Pixel/Tensor) bundled;
+# Tile Blitz manager (com.acme.tileblitz) integration in ManagerScanner.kt.
